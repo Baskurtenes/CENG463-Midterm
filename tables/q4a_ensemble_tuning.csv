@@ -1,0 +1,4 @@
+model,best_params,cv_macro_f1,search_time_s
+Random Forest,"{'clf__max_depth': 10, 'clf__max_features': 0.3, 'clf__n_estimators': 100}",0.7901 ± 0.0070,74.8
+AdaBoost,"{'clf__learning_rate': 1.0, 'clf__n_estimators': 300}",0.7798 ± 0.0066,34.3
+Gradient Boosting,"{'clf__learning_rate': 0.05, 'clf__max_depth': 3, 'clf__n_estimators': 300}",0.7998 ± 0.0059,50.1

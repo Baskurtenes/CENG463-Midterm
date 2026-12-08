@@ -1,0 +1,6 @@
+model,representation,search space
+Dummy (majority),"median-imputed + standardized numeric, one-hot categorical",{'clf__strategy': ['most_frequent']}
+Logistic Regression,"median-imputed + standardized numeric, one-hot categorical","{'clf__C': [0.01, 0.1, 1, 10], 'clf__class_weight': [None, 'balanced']}"
+Gaussian NB (standardized),"median-imputed + standardized numeric, one-hot categorical","{'clf__var_smoothing': [1e-09, 1e-07, 1e-05, 0.001, 0.01, 0.1, 0.3, 1.0]}"
+Bernoulli NB (binned one-hot),binned one-hot (binary),"{'prep__num__bins__n_bins': [3, 5, 10], 'clf__alpha': [0.01, 0.1, 0.3, 1.0, 5.0]}"
+k-NN,"median-imputed + standardized numeric, one-hot categorical","{'clf__n_neighbors': [5, 15, 31, 51], 'clf__weights': ['uniform', 'distance']}"

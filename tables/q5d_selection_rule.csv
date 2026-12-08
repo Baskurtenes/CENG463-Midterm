@@ -1,0 +1,5 @@
+candidate,diff (Gradient Boosting − candidate),ci95_low,ci95_high,difference not significant (CI contains 0),macro_f1_noise_0.5
+Logistic Regression,0.0221,0.0048,0.0394,False,0.7604
+Decision Tree,0.0255,0.0089,0.0424,False,0.7148
+Random Forest,-0.0004,-0.0131,0.0127,True,0.7409
+AdaBoost,0.0122,-0.0016,0.0255,True,0.7375

@@ -1,0 +1,4 @@
+val_index,path,P(>50K) at leaf,predicted,true
+15,cat__marital-status_Married-civ-spouse = 1.00 > 0.50  →  num__education-num = 14.00 > 9.50  →  num__capital-gain = 20051.00 > 5095.50,0.994,1,1
+2,cat__marital-status_Married-civ-spouse = 0.00 <= 0.50  →  num__capital-gain = 0.00 <= 7055.50  →  num__education-num = 7.00 <= 12.50,0.021,0,0
+9,cat__marital-status_Married-civ-spouse = 1.00 > 0.50  →  num__education-num = 10.00 > 9.50  →  num__capital-gain = 0.00 <= 5095.50,0.549,1,0

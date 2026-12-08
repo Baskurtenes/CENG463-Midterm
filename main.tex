@@ -1,0 +1,397 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=2.2cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{float}
+\usepackage{caption}
+\usepackage{amsmath}
+\usepackage{enumitem}
+\usepackage[hidelinks]{hyperref}
+\graphicspath{{figures/}}
+\setlist{itemsep=2pt,topsep=3pt}
+\captionsetup{font=small,labelfont=bf}
+
+\title{CENG 463 -- Take-Home Midterm Report}
+\author{Enes Ba\c{s}kurt -- 300201083\\\small Code and outputs: \url{https://github.com/Baskurtenes/CENG463-Midterm}}
+\date{December 2026}
+
+\begin{document}
+\sloppy
+\maketitle
+
+%=====================================================================
+\section{Introduction, Research Questions and Datasets}
+In this midterm I compared several classical machine-learning models on one classification task and one regression task. I tried to keep the whole workflow leakage-safe: preprocessing is fitted only on training data, hyperparameters are chosen with cross-validation, and the test set is opened once at the very end (Section~\ref{sec:final}). All numbers in this report come from the executed notebook (seed 42) and from the saved files in \texttt{tables/} and \texttt{figures/}.
+
+\paragraph{Research questions.}
+\begin{itemize}
+\item \textbf{RQ1:} How much can leakage inflate cross-validation scores, and does stratified sampling make a difference?
+\item \textbf{RQ2:} How do Logistic Regression, Naive Bayes and $k$-NN compare on an imbalanced problem, and what does class weighting change?
+\item \textbf{RQ3:} How do model complexity and L1/L2 regularization affect generalization in regression?
+\item \textbf{RQ4:} What do bagging and boosting add over a single decision tree, and what do they cost?
+\item \textbf{RQ5:} Which model should be chosen when robustness, uncertainty and cost are also taken into account?
+\end{itemize}
+
+\paragraph{Classification data (Q1, Q2, Q4, Q5).} I used the Adult Income dataset from OpenML (version 2; 48{,}842 rows, 14 attributes: 6 numeric and 8 categorical). It comes from the 1994 US census and describes people by age, education, work, family situation and capital income. The task is to predict whether a person earns more than \$50K per year; 23.9\% of the rows are positive. Running all grid searches on the full data would have taken too long on Colab, so I drew one stratified subsample of 10{,}000 rows (seed 42). It keeps the original class ratio (Table~\ref{tab:split}).
+
+\paragraph{Regression data (Q3).} I used California Housing from scikit-learn (20{,}640 districts, 8 numeric predictors). The target is the median house value of a district, measured in units of \$100{,}000.
+
+%=====================================================================
+\section{Data Audit, Preprocessing and Leakage Controls (Q1)}
+\subsection{Audit (Q1a)}
+Table~\ref{tab:audit} summarizes the audit (full version: \texttt{tables/q1\_audit.csv}).
+\begin{table}[H]\centering\small
+\caption{Dataset audit of the Adult subsample ($n=10{,}000$).}\label{tab:audit}
+\begin{tabular}{llrrl}\toprule
+Feature & Type & \% missing & Unique & Note\\\midrule
+age & numeric & 0 & 70 & range 17--90\\
+workclass & categorical & 5.25 & 8 & \\
+fnlwgt & numeric & 0 & 8{,}540 & sampling weight, dropped\\
+education & categorical & 0 & 16 & same as education-num, dropped\\
+education-num & numeric & 0 & 16 & range 1--16\\
+marital-status & categorical & 0 & 7 & \\
+occupation & categorical & 5.29 & 14 & \\
+relationship & categorical & 0 & 6 & overlaps with marital-status\\
+race & categorical & 0 & 5 & sensitive\\
+sex & categorical & 0 & 2 & sensitive\\
+capital-gain & numeric & 0 & 108 & 92.1\% zeros, top-coded at 99{,}999\\
+capital-loss & numeric & 0 & 74 & 95.2\% zeros\\
+hours-per-week & numeric & 0 & 86 & capped at 99\\
+native-country & categorical & 1.78 & 40 & 90.9\% United-States\\
+class (target) & binary & 0 & 2 & 23.9\% $>$50K\\\bottomrule
+\end{tabular}\end{table}
+\noindent Only three columns have missing values: \texttt{workclass} (5.25\%), \texttt{occupation} (5.29\%) and \texttt{native-country} (1.78\%). In total 698 rows (7.0\%) have at least one missing value, and there are no exact duplicate rows. Several predictors needed attention:
+\begin{itemize}
+\item \texttt{fnlwgt} is a sampling weight of the census. It says nothing about the person, so I dropped it.
+\item \texttt{education} is a one-to-one relabelling of \texttt{education-num} (I checked this in the notebook). Keeping both would duplicate the same information, so I dropped \texttt{education}.
+\item \texttt{capital-gain} is zero for 92.1\% of the rows and is top-coded at 99{,}999 (42 rows). \texttt{capital-loss} is zero for 95.2\% of the rows. \texttt{hours-per-week} is capped at 99 (29 rows).
+\item \texttt{native-country} has 40 levels and 90.9\% of the rows are ``United-States''. Rare levels are grouped by the one-hot encoder.
+\item \texttt{relationship} and \texttt{marital-status} overlap strongly (Husband or Wife always means Married-civ-spouse). This becomes important for the importance analysis in Section~\ref{sec:q4e}.
+\item \texttt{sex} and \texttt{race} are sensitive attributes. I kept them for the model comparison, but a real deployment would need a fairness review.
+\end{itemize}
+After dropping \texttt{fnlwgt} and \texttt{education}, 528 rows of the subsample are duplicates on the remaining model features. 137 validation rows and 117 test rows are identical to at least one training row, and 56 test rows match a validation row (\texttt{tables/q1\_overlap\_check.csv}). The data have no person identifier, so I cannot tell whether these rows are different people with the same recorded attributes or repeated records. I kept them, but some validation and test cases may therefore be easier than truly unseen ones, and the scores may be slightly optimistic.
+
+\subsection{Split (Q1b)}
+I split the data 60/20/20 into train, validation and test, stratified on the label (Table~\ref{tab:split}). To see whether stratification matters, I repeated the split with 100 different seeds. With stratification the positive rate of each part stayed within 0.03 percentage points of the full sample. With plain random sampling it moved by 0.93 points on average and by up to 2.07 points.
+
+\begin{table}[H]\centering\small
+\caption{Partitions of the Adult subsample.}\label{tab:split}
+\begin{tabular}{lrr}\toprule
+Set & $n$ & \% positive\\\midrule
+Train & 6{,}000 & 23.93\\ Validation & 2{,}000 & 23.95\\ Test & 2{,}000 & 23.90\\\bottomrule
+\end{tabular}\end{table}
+
+\noindent Stratification only fixes the label distribution, so it does not protect against every problem. If the same person, household or time period can appear in more than one split, a stratified random split still leaks information, and a group-based or time-based split would be needed. Plain random sampling is mainly risky with small datasets or rare classes, where one fold can end up with very few positive examples.
+
+\subsection{Preprocessing pipeline (Q1c)}
+All preprocessing is inside a scikit-learn \texttt{Pipeline} with a \texttt{ColumnTransformer}, so it is fitted again on the training part of every fold. Numeric columns get median imputation and standardization. Categorical columns get most-frequent imputation and one-hot encoding with \texttt{handle\_unknown="infrequent\_if\_exist"} and \texttt{min\_frequency=20}. Standardization matters most for $k$-NN, which works with distances, and for Logistic Regression, whose penalty depends on the scale of the features. Trees do not need it because their splits are thresholds on single features. Bernoulli NB gets its own binary representation (quantile bins, one-hot). The full table of which transformation matters for which model is in \texttt{tables/q1\_transformation\_relevance.csv}.
+
+\subsection{Leakage demonstration (Q1d)}
+I compared three procedures with Logistic Regression and the same 5-fold CV on the training set (Table~\ref{tab:leak}). The two invalid ones were built on purpose for this demonstration and are not used anywhere else.
+
+\begin{table}[H]\centering\small
+\caption{Leakage demonstration (5-fold CV macro-F1 on the training set).}\label{tab:leak}
+\begin{tabular}{lc}\toprule
+Procedure & Macro-F1 (mean $\pm$ std)\\\midrule
+VALID: pipeline fitted inside each fold & 0.7686 $\pm$ 0.0095\\
+INVALID-A: preprocessing fitted on all rows before CV & 0.7692 $\pm$ 0.0084\\
+INVALID-B: target-derived feature from all labels & 0.8073 $\pm$ 0.0119\\\bottomrule
+\end{tabular}\end{table}
+
+\noindent INVALID-B adds a feature equal to the average label of each group (occupation, education, marital status and sex), computed from all training labels, including the labels of the fold being evaluated. This gives 0.039 more macro-F1, and that gain would disappear in deployment, where labels are not available. INVALID-A changes almost nothing here, because medians, means and category frequencies hardly change on 6{,}000 rows. A small difference does not make it valid, though. With smaller data, rare categories or stronger steps such as feature selection, the same mistake can matter much more.
+
+\subsection{Protocol and failure modes (Q1e)}
+Figure~\ref{fig:protocol} shows the protocol I followed. It is designed against three failure modes:
+\begin{enumerate}
+\item \textbf{Preprocessing or target leakage.} Statistics are learned from rows that are later used for evaluation (Table~\ref{tab:leak}).
+\item \textbf{Selecting on the test set.} If test scores are used to pick models or thresholds, the test set becomes a second validation set and the final estimate is too optimistic.
+\item \textbf{Relying on accuracy under imbalance.} The majority-class baseline already reaches 76\% accuracy (Table~\ref{tab:q2val}), so accuracy alone can hide a model that never predicts the minority class.
+\end{enumerate}
+\begin{figure}[H]\centering\includegraphics[width=0.85\linewidth]{q1_protocol_diagram.png}
+\caption{Experimental protocol. Preprocessing is fitted only on training folds, and the test set is used once.}\label{fig:protocol}\end{figure}
+
+%=====================================================================
+\section{Methods}
+For classification (Q2, Q4, Q5) I used a majority-class baseline, Logistic Regression, Gaussian NB on standardized features, Bernoulli NB on binned binary features, $k$-NN, a Decision Tree, a Random Forest, AdaBoost with decision stumps and Gradient Boosting. For regression (Q3) I used a mean baseline, OLS, Ridge, Lasso, a Decision Tree and a Random Forest; the linear models get standardized inputs.
+
+Models are selected with macro-F1 for classification and with RMSE for regression. Macro-F1 gives the two classes the same weight, which is what I wanted with a 76/24 imbalance. I also report ROC-AUC and PR-AUC because they do not depend on the 0.5 threshold. PR-AUC is the more useful of the two here, since it focuses on the minority class.
+
+%=====================================================================
+\section{Validation Scheme, Grids, Seeds and Environment}
+Hyperparameters were tuned with 5-fold stratified CV on the training set (\texttt{StratifiedKFold}, shuffled, seed 42; \texttt{KFold} for regression). The validation set was used to compare models and for the error, robustness and bootstrap analyses. Table~\ref{tab:grids} lists the search spaces.
+\begin{table}[H]\centering\small
+\caption{Search spaces (selected values in bold).}\label{tab:grids}
+\resizebox{\linewidth}{!}{\begin{tabular}{ll}\toprule
+Model & Grid\\\midrule
+Logistic Regression & $C\in\{0.01,0.1,\mathbf{1},10\}$ $\times$ class\_weight $\in\{\mathbf{None},\text{balanced}\}$\\
+Gaussian NB & var\_smoothing $\in\{10^{-9},10^{-7},10^{-5},10^{-3},10^{-2},0.1,\mathbf{0.3},1\}$\\
+Bernoulli NB & n\_bins $\in\{3,5,\mathbf{10}\}$ $\times$ $\alpha\in\{0.01,0.1,0.3,\mathbf{1},5\}$\\
+$k$-NN & $k\in\{5,15,\mathbf{31},51\}$ $\times$ weights $\in\{\mathbf{uniform},\text{distance}\}$\\
+Decision Tree & criterion $\{\mathbf{gini},\text{entropy}\}$ $\times$ max\_depth $\{3,5,\mathbf{8},12,\infty\}$ $\times$ min\_leaf $\{1,\mathbf{5},20,50\}$ $\times$ ccp\_$\alpha$ $\{\mathbf{0},5\cdot10^{-4},10^{-3},5\cdot10^{-3}\}$\\
+Random Forest & n $\{\mathbf{100},300\}$ $\times$ max\_depth $\{\mathbf{10},20,\infty\}$ $\times$ max\_features $\{\text{sqrt},\mathbf{0.3}\}$\\
+AdaBoost & n $\{100,\mathbf{300}\}$ $\times$ learning rate $\{0.1,0.5,\mathbf{1.0}\}$\\
+Gradient Boosting & n $\{100,\mathbf{300}\}$ $\times$ learning rate $\{\mathbf{0.05},0.1\}$ $\times$ max\_depth $\{2,\mathbf{3}\}$\\
+Ridge / Lasso & $\alpha$: 25 log-spaced values in $[10^{-2},10^4]$ / $[10^{-4},1]$\\\bottomrule
+\end{tabular}}\end{table}
+\noindent \textbf{Environment.} Google Colab on Linux with 2 CPU cores and 13.6 GB RAM, without a GPU. Python 3.13.18, scikit-learn 1.6.1, pandas 2.2.3, NumPy 2.4.6 and Matplotlib 3.10.0. The versions are pinned in \texttt{requirements.txt}, and \texttt{environment.txt} stores the hardware summary.
+
+%=====================================================================
+\section{Results}
+\subsection{Q2: Linear, probabilistic and instance-based classifiers}
+\begin{table}[H]\centering\small
+\caption{Q2 tuning (CV) and validation results. Recall and precision refer to the positive class ($>$50K).}\label{tab:q2val}
+\begin{tabular}{lcccccc}\toprule
+Model & CV macro-F1 & Val acc. & Val macro-F1 & Recall$_{>50K}$ & Prec.$_{>50K}$ & PR-AUC\\\midrule
+Majority baseline & 0.432 & 0.761 & 0.432 & 0.000 & 0.000 & 0.240\\
+Logistic Regression & \textbf{0.769} & \textbf{0.843} & \textbf{0.770} & 0.587 & 0.706 & \textbf{0.744}\\
+Gaussian NB & 0.759 & 0.812 & 0.738 & 0.587 & 0.611 & 0.641\\
+Bernoulli NB & 0.726 & 0.760 & 0.718 & 0.777 & 0.499 & 0.648\\
+$k$-NN & 0.760 & 0.826 & 0.749 & 0.572 & 0.656 & 0.700\\\bottomrule
+\end{tabular}\end{table}
+
+\begin{table}[H]\centering\small
+\caption{Q2 validation metrics per class (P = precision, R = recall).}\label{tab:q2full}
+\begin{tabular}{lccccccc}\toprule
+& \multicolumn{3}{c}{$\le$50K} & \multicolumn{3}{c}{$>$50K} & \\\cmidrule(lr){2-4}\cmidrule(lr){5-7}
+Model & P & R & F1 & P & R & F1 & ROC-AUC\\\midrule
+Majority baseline & 0.761 & 1.000 & 0.864 & 0.000 & 0.000 & 0.000 & 0.500\\
+Logistic Regression & 0.876 & 0.923 & 0.899 & 0.706 & 0.587 & 0.641 & 0.899\\
+Gaussian NB & 0.871 & 0.882 & 0.877 & 0.611 & 0.587 & 0.599 & 0.868\\
+Bernoulli NB & 0.915 & 0.755 & 0.827 & 0.499 & 0.777 & 0.608 & 0.863\\
+$k$-NN & 0.870 & 0.905 & 0.888 & 0.656 & 0.572 & 0.611 & 0.887\\\bottomrule
+\end{tabular}\end{table}
+\begin{figure}[H]\centering\includegraphics[width=\linewidth]{q2_confusion_matrices.png}
+\caption{Validation confusion matrices of the Q2 models.}\label{fig:q2cm}\end{figure}
+
+\noindent \textbf{Most useful measure (Q2c).} Accuracy is not a good guide here. The majority baseline gets 0.761 accuracy without finding a single positive case. I think macro-F1 is the most useful single number for this task, because it treats both classes equally and punishes a model that ignores the minority class. PR-AUC complements it by measuring how well the minority class is ranked, independently of the threshold. Logistic Regression is the best Q2 model on all three. Bernoulli NB behaves differently from the others: it finds many more high earners (recall 0.777) but half of its positive predictions are wrong (precision 0.499).
+
+\noindent\textbf{Naive Bayes representation.} Gaussian NB and Bernoulli NB model the features with different likelihoods. To compare representations inside one variant, I tuned the number of bins (the representation) together with the smoothing $\alpha$ for Bernoulli NB on the same folds. The best setting was 10 bins with $\alpha=1.0$ (CV macro-F1 0.7255). Ten bins is the largest value in the grid, so a finer binning might do slightly better. Gaussian NB has only one numeric hyperparameter (var\_smoothing); I kept it as an additional NB variant, and its second comparison is the representation, Gaussian likelihoods on standardized features against the binned binary features of Bernoulli NB.
+
+\begin{figure}[H]\centering\includegraphics[width=0.85\linewidth]{q2_roc_pr.png}
+\caption{Validation ROC and precision--recall curves of the Q2 models.}\label{fig:q2roc}\end{figure}
+
+\noindent\textbf{Class imbalance (Q2d).} Keeping $C=1$, I trained Logistic Regression again with \texttt{class\_weight="balanced"}. Recall for $>$50K went up from 0.587 to 0.848 (false negatives dropped from 198 to 73), but precision went down from 0.706 to 0.547 (false positives rose from 117 to 336). Macro-F1 decreased a little (0.770 to 0.759) and PR-AUC stayed the same (0.744 vs.\ 0.743). So the reweighted model ranks people about as well as before; it mainly predicts the positive class more often, which has an effect similar to lowering the decision threshold. I did not run a separate threshold search, so I cannot say whether the two would give exactly the same trade-off. Class weighting is worth using only if missing a high earner is more costly than a false alarm.
+
+\subsection{Q3: Regression, complexity and regularization}
+\textbf{Audit (Q3a).} There are no missing values and no duplicate rows. The target is capped at 5.00001; 965 districts sit exactly at the cap, which shows up as a spike in the histogram, so the true values above \$500K are unknown. \texttt{AveRooms}, \texttt{AveBedrms} and \texttt{AveOccup} are extremely skewed (skewness 20.7, 31.3 and 97.6). They are district averages, so places such as holiday-home areas or dormitories produce very large values. These are real observations and I kept them. \texttt{MedInc} is the strongest single predictor ($r=0.69$). Two pairs of predictors are strongly correlated: \texttt{AveRooms}--\texttt{AveBedrms} ($r=0.85$) and \texttt{Latitude}--\texttt{Longitude} ($r=-0.92$). The random split has 12{,}384 / 4{,}128 / 4{,}128 rows (seed 42).
+
+\begin{table}[H]\centering\small
+\caption{Q3 regression results (MAE and RMSE in \$100K; $R^2$ has no unit). The Ridge and Lasso rows with a fixed $\alpha$ are untuned reference settings; the tuned versions are discussed below.}\label{tab:q3}
+\begin{tabular}{lccccc}\toprule
+Model & CV RMSE & Train RMSE & Val MAE & Val RMSE & Val $R^2$\\\midrule
+Mean baseline & 1.151 & 1.151 & 0.925 & 1.172 & 0.000\\
+OLS & 0.718 & 0.717 & 0.533 & 0.728 & 0.614\\
+Ridge ($\alpha=1$, untuned) & 0.718 & 0.717 & 0.533 & 0.728 & 0.614\\
+Lasso ($\alpha=0.01$, untuned) & 0.722 & 0.721 & 0.536 & 0.728 & 0.614\\
+Decision Tree (depth 8) & 0.651 & 0.551 & 0.449 & 0.641 & 0.701\\
+Random Forest (200 trees) & \textbf{0.516} & 0.237 & \textbf{0.333} & \textbf{0.508} & \textbf{0.812}\\\bottomrule
+\end{tabular}\end{table}
+
+\noindent The linear models have almost the same error on training and validation data (0.717 vs.\ 0.728). They are underfitting: a linear function is too simple for this problem (high bias). The Random Forest has the lowest validation error, but its training error is much lower (0.24 vs.\ 0.51). That gap is a sign of high variance, which the averaging over trees keeps under control.
+
+\textbf{Complexity curve (Q3c).} Figure~\ref{fig:q3cc} shows a regression tree grown deeper and deeper. Training RMSE keeps falling, from 0.95 at depth 1 to 0.014 at depth 25. CV RMSE has a U shape with its minimum at depth 8 (0.651 $\pm$ 0.021). Shallow trees underfit. Deep trees memorize the training set; at depth 25 the tree has 11{,}496 leaves for 12{,}384 training rows, and CV RMSE climbs back to about 0.73. I picked the depth from the CV curve, not from the validation curve.
+
+\begin{figure}[H]\centering\includegraphics[width=0.62\linewidth]{q3_complexity_curve.png}
+\caption{Decision-tree regressor: train, CV and validation RMSE against depth.}\label{fig:q3cc}\end{figure}
+
+\textbf{Regularization (Q3d).} CV chose $\alpha=1$ for Ridge and $\alpha\approx4.6\times10^{-4}$ for Lasso (CV RMSE 0.718 for both). On validation both tuned models give the same result as OLS (MAE 0.533, RMSE 0.728, $R^2$ 0.614). With 12{,}384 rows and only 8 predictors there is little variance to remove; the problem of the linear model is bias, and regularization cannot fix that. The coefficient paths in Figure~\ref{fig:q3reg} are still informative, especially for the correlated pairs. In OLS, \texttt{AveRooms} ($-0.28$) and \texttt{AveBedrms} ($+0.31$) have opposite signs and partly cancel each other, so their individual values should not be interpreted. Ridge shrinks the two coefficients smoothly and together, and never sets either of them to zero. Lasso with a stronger $\alpha=0.1$ keeps only \texttt{MedInc}, \texttt{HouseAge} and \texttt{Latitude}. It removes both room variables and keeps only one of Latitude and Longitude. Which of two correlated predictors survives is fairly arbitrary, so this does not show that Longitude is unimportant. The sparse model also predicts worse (validation RMSE 0.826, $R^2$ 0.503).
+
+\begin{figure}[H]\centering\includegraphics[width=\linewidth]{q3_regularization.png}
+\caption{Ridge and Lasso coefficient paths (dashed lines: correlated pairs) and CV RMSE against $\alpha$.}\label{fig:q3reg}\end{figure}
+
+\subsection{Q4: Trees, bagging and boosting}
+\textbf{Models (Q4a).} I tuned a Decision Tree, a Random Forest, AdaBoost and Gradient Boosting with the same CV protocol as in Q2. Logistic Regression, the best Q2 model, is the non-tree reference.
+
+\textbf{Single tree (Q4b).} Gini and entropy gave almost the same best CV macro-F1 (0.781 vs.\ 0.779). The size of the tree mattered much more. The best score per depth was 0.761 at depth 3, 0.763 at depth 5, 0.781 at depth 8, 0.778 at depth 12 and 0.779 without a depth limit (with pruning). The selected tree uses Gini, depth 8 and min\_samples\_leaf 5, has 93 leaves and reaches 0.767 macro-F1 on validation. Cost-complexity pruning was not selected ($\text{ccp}\_\alpha=0$), probably because depth and leaf size already limit the tree enough. For interpretation I also fitted a depth-3 tree (Figure~\ref{fig:tree}). Its first split is on \emph{Married-civ-spouse}, followed by capital gain and education. Three validation examples show how it decides:
+\begin{enumerate}
+\item Married, education-num 14 $>$ 9.5, capital-gain 20{,}051 $>$ 5{,}095.5 $\Rightarrow$ $P(>50K)=0.99$ (correct).
+\item Not married, capital-gain 0 $\le$ 7{,}055.5, education-num 7 $\le$ 12.5 $\Rightarrow$ $P(>50K)=0.02$ (correct).
+\item Married, education-num 10 $>$ 9.5, capital-gain 0 $\le$ 5{,}095.5 $\Rightarrow$ $P(>50K)=0.55$ (wrong). This leaf contains 22.5\% of the training data with a 45/55 class mix. It is the same unclear region that the Q2 error analysis points to.
+\end{enumerate}
+\begin{figure}[H]\centering\includegraphics[width=\linewidth]{q4b_small_tree.png}
+\caption{Depth-3 decision tree used for interpretation.}\label{fig:tree}\end{figure}
+
+\textbf{Random Forest (Q4c).} After about 10 trees the validation macro-F1 hardly changes (0.794 with 10 trees, 0.792 with 100, 0.790 with 500), and the train--validation gap stays around 0.05. Adding trees does not lead to overfitting; it only makes the model slower. The depth is what controls the gap. Without a depth limit, training macro-F1 reaches 0.989 while validation drops to about 0.78; depths of 10 to 15 give the best validation scores (Figure~\ref{fig:rf}). The \texttt{max\_features} setting controls how similar the trees are (Table~\ref{tab:corr}). With \texttt{"sqrt"} the trees are the least correlated (0.68) but each tree on its own is the weakest. With all features (plain bagging) they are the most correlated (0.76). The forest improves the most over its average tree when the trees are less correlated: $+0.048$ for sqrt against $+0.027$ for 1.0. This is the reason for random feature selection: averaging only reduces variance well if the trees make different mistakes. The best forests sit in between (0.3--0.6), where the trees are still reasonably strong but not too similar.
+
+\begin{table}[H]\centering\small
+\caption{Random Forest: tree correlation against feature subsampling (validation).}\label{tab:corr}
+\begin{tabular}{lccc}\toprule
+max\_features & Mean pairwise tree correlation & Mean single-tree macro-F1 & Forest macro-F1\\\midrule
+sqrt & 0.684 & 0.733 & 0.781\\
+0.3 & 0.734 & 0.756 & 0.792\\
+0.6 & 0.754 & 0.761 & 0.794\\
+1.0 (bagging) & 0.760 & 0.761 & 0.789\\\bottomrule
+\end{tabular}\end{table}
+\begin{figure}[H]\centering\includegraphics[width=\linewidth]{q4c_random_forest.png}
+\caption{Random Forest: number of trees (left) and max\_depth $\times$ max\_features (right; solid lines: validation, dashed lines: train).}\label{fig:rf}\end{figure}
+
+\textbf{Boosting (Q4d).} For boosting, the learning rate and the number of stages work against each other (Figure~\ref{fig:boost}). With Gradient Boosting and $\eta=0.01$, the model is still improving after 500 stages (0.787). The CV-selected $\eta=0.05$ reaches 0.792 at 300 stages and 0.806 at 500, while its train--validation gap grows from 0.016 (100 stages) to 0.034 (500 stages). With $\eta=0.3$ the score peaks at 50 stages (0.796) and then goes down, and the gap reaches 0.13 at 500 stages. A large learning rate fits the training data quickly and then starts to overfit, because every new stage tries to correct the remaining errors, including the noise. AdaBoost with decision stumps keeps the gap below 0.01 (high bias, low variance) and levels off near 0.78 with $\eta=1$. With $\eta=2$ all 500 stages were fitted, but the validation macro-F1 stayed at 0.6747 at every checkpoint from 10 to 500 stages, so this learning rate is clearly too large. This is the main difference from bagging. A Random Forest trains its trees independently on bootstrap samples and averages them, which mainly reduces variance, so adding trees does not hurt. Boosting trains its learners one after another, each one focusing on the errors of the previous ones, which mainly reduces bias but can overfit when more stages are added. That is why the number of stages has to be tuned together with the learning rate.
+
+\begin{figure}[H]\centering\includegraphics[width=\linewidth]{q4d_boosting.png}
+\caption{Validation macro-F1 against the number of estimators for several learning rates (dashed line: training curve of the CV-selected rate).}\label{fig:boost}\end{figure}
+
+\textbf{Comparison (Q4e).}\label{sec:q4e}
+\begin{table}[H]\centering\small
+\caption{Validation comparison. Times are medians of repeated runs on the Colab CPU and depend on the machine.}\label{tab:q4e}
+\begin{tabular}{lcccccc}\toprule
+Model & Acc. & Macro-F1 & ROC-AUC & PR-AUC & Train (s) & Inference (ms/1000)\\\midrule
+Logistic Regression (Q2) & 0.843 & 0.770 & 0.899 & 0.744 & 0.176 & 7.65\\
+Decision Tree & 0.845 & 0.767 & 0.891 & 0.731 & 0.080 & 5.33\\
+Random Forest & 0.859 & \textbf{0.792} & 0.914 & 0.792 & 0.678 & 17.72\\
+AdaBoost & 0.851 & 0.780 & 0.905 & 0.769 & 1.795 & 63.31\\
+Gradient Boosting & \textbf{0.859} & 0.792 & \textbf{0.915} & \textbf{0.797} & 2.716 & 9.73\\\bottomrule
+\end{tabular}\end{table}
+\noindent The two strong ensembles beat the linear reference by about 0.02 macro-F1 and 0.05 PR-AUC. This is consistent with the Q2 error analysis, where errors concentrate in groups defined by several features at once (for example marital status together with education). Trees can model such combinations directly, although my experiments do not measure the contribution of a specific interaction. Gradient Boosting takes about four times longer to train than the Random Forest, since its stages have to be fitted one after another.
+
+\textbf{Feature importance.} All methods agree on the three most important features: \texttt{marital-status}, \texttt{capital-gain} and \texttt{education-num} (Figure~\ref{fig:imp}). I found two cases where importance values are misleading:
+\begin{enumerate}
+\item \textbf{Correlated features.} The built-in importance of \texttt{relationship} is 0.117 in the Random Forest but only 0.008 in Gradient Boosting. Since it duplicates \texttt{marital-status}, Gradient Boosting gives the credit to whichever of the two it happens to split on first. Permutation importance has a related problem. When both features are permuted together, Random Forest macro-F1 drops by 0.093, which is more than the sum of the two single drops (0.085). Each feature looks less important on its own because the other one can partly replace it.
+\item \textbf{Training-set bias.} Built-in importance is computed from the training splits, so it also gives credit to splits that only fit the training data. \texttt{workclass} has a built-in importance of 0.012 in Gradient Boosting, but its permutation importance on validation is $-0.001$. \texttt{native-country} shows the same pattern in the Random Forest (0.010 vs.\ 0.0004).
+\end{enumerate}
+\begin{figure}[H]\centering\includegraphics[width=\linewidth]{q4e_importance.png}
+\caption{Built-in (impurity, training data) against permutation (validation, macro-F1) importance, normalized.}\label{fig:imp}\end{figure}
+
+%=====================================================================
+\section{Error Analysis, Robustness, Uncertainty and Limitations}
+\subsection{Error analysis (Q2e)}
+For the best Q2 model (Logistic Regression) I looked at twelve validation errors: the six most confident false positives and the six most confident false negatives (\texttt{tables/q2\_misclassified\_examples.csv}).
+\begin{itemize}
+\item \textbf{Confident false positives} ($P(>50K)$ between 0.90 and 0.98): all six people are married, work in Exec-managerial or Prof-specialty jobs and have 10--16 years of education. They look exactly like typical high earners, so the recorded features cannot tell them apart from true high earners. Possible reasons are part-time work, household income being counted differently, or label noise.
+\item \textbf{Confident false negatives} ($P(>50K)<0.05$): mostly people who are not married (divorced, widowed or never married), with relationship mostly Own-child or Unmarried and mostly 4--10 years of education. They are exceptions to the typical low-income profile.
+\item \textbf{By group:} the error rate is highest in groups where the share of high earners is close to one half. Married-civ-spouse has an error rate of 27.6\% (44\% positive), Bachelors 23.1\% and Masters or higher 22.8\%, while Never-married has only 3.6\% (5\% positive).
+\end{itemize}
+Based on this, I would try: (i) models that can capture feature interactions; the tree ensembles in Q4 gain about 0.02 macro-F1, which supports this; (ii) class weighting (Q2d) or a decision threshold tuned on validation data when minority recall matters; (iii) a better encoding of the capital variables, for example a zero/non-zero indicator plus a log transform; (iv) extra information such as household income, if it were available.
+
+\subsection{Regression residuals (Q3e)}
+In plain units, the Random Forest's validation MAE of 0.333 means that its predictions are off by about \$33{,}000 on average, against about \$53{,}000 for OLS; RMSE is larger than MAE for both models because a few districts have very large errors. The Random Forest residuals are centred (mean $-0.01$) and narrower than the OLS residuals (Figure~\ref{fig:res}). OLS sometimes predicts values above 5 and below 0, which cannot happen for this target; tree models never predict outside the training range. Both models clearly under-predict the capped districts. At the cap the mean residual is $+0.95$ for OLS and $+0.62$ for the Random Forest, whose RMSE there is 0.91 compared with 0.48 below the cap. Among the five largest Random Forest residuals, three are capped districts and the other two are close to the cap (4.75 and 4.90). All five have a low or moderate median income (1.2--3.7) and are predicted at only 1.2--1.8. One of them (AveRooms 141.9, population 30) is one of the extreme district averages found in the audit.
+\begin{figure}[H]\centering\includegraphics[width=\linewidth]{q3_residuals.png}
+\caption{Predicted against actual values, residuals against predictions, and residual distributions on validation (top: OLS, bottom: Random Forest).}\label{fig:res}\end{figure}
+
+\subsection{Candidates, robustness and statistical comparison (Q5a--c)}
+\begin{table}[H]\centering\small
+\caption{Candidate models: 5-fold CV on the training set and robustness on validation. The CV folds are the same folds used for tuning, so the CV scores are optimistic and are used only to compare the models with each other.}\label{tab:q5}
+\begin{tabular}{lccccc}\toprule
+Model & CV macro-F1 & CV PR-AUC & Clean val & Noise 0.5 & Relative drop\\\midrule
+Logistic Regression & 0.769 $\pm$ 0.010 & 0.749 & 0.770 & \textbf{0.760} & \textbf{1.2\%}\\
+Decision Tree & 0.781 $\pm$ 0.006 & 0.724 & 0.767 & 0.715 & 6.7\%\\
+Random Forest & 0.790 $\pm$ 0.007 & 0.786 & 0.792 & 0.741 & 6.5\%\\
+AdaBoost & 0.780 $\pm$ 0.007 & 0.775 & 0.780 & 0.738 & 5.4\%\\
+Gradient Boosting & \textbf{0.800 $\pm$ 0.006} & \textbf{0.797} & 0.792 & 0.727 & 8.2\%\\\bottomrule
+\end{tabular}\end{table}
+
+\textbf{Robustness (Q5b).} I added Gaussian noise to the numeric validation features, with a standard deviation of 0.1, 0.25 and 0.5 times the training standard deviation of each feature. Noisy values were clipped to the training range, each level was repeated five times, and every model received exactly the same noise. Severity 0 is the unchanged validation set. At the strongest level the ranking turns around (Figure~\ref{fig:rob}): Logistic Regression loses only 1.2\% of its macro-F1, while Gradient Boosting loses 8.2\%. Tree models depend on sharp thresholds on the numeric features, so even small changes can push an example to the other side of a split. Logistic Regression has a smooth decision function and gets much of its signal from the categorical \texttt{marital-status}, which I did not perturb. Among the ensembles, AdaBoost has the smallest relative drop (5.4\%, against 6.5\% for the Random Forest), but the Random Forest keeps the highest macro-F1 under the strongest noise (0.741, against 0.738 for AdaBoost and 0.727 for Gradient Boosting).
+
+\begin{figure}[H]\centering\includegraphics[width=0.62\linewidth]{q5b_robustness.png}
+\caption{Validation macro-F1 under numeric noise (mean $\pm$ std over 5 repetitions).}\label{fig:rob}\end{figure}
+
+\textbf{Paired bootstrap (Q5c).} The sampling unit is one validation example ($n=2{,}000$). I drew $B=2{,}000$ resamples, used the same resamples for every model, and took 95\% percentile intervals of the difference in macro-F1 (Table~\ref{tab:boot}, Figure~\ref{fig:boot}).
+\begin{table}[H]\centering\small
+\caption{Paired bootstrap of validation macro-F1 differences.}\label{tab:boot}
+\begin{tabular}{lcc}\toprule
+Comparison & Difference & 95\% CI\\\midrule
+Gradient Boosting $-$ Random Forest & $-0.0005$ & [$-0.013$, 0.013]\\
+Gradient Boosting $-$ Logistic Regression & 0.022 & [0.005, 0.039]\\
+Random Forest $-$ Logistic Regression & 0.022 & [0.005, 0.039]\\
+Gradient Boosting $-$ AdaBoost & 0.012 & [$-0.002$, 0.026]\\
+Random Forest $-$ Decision Tree & 0.026 & [0.010, 0.042]\\
+Gradient Boosting $-$ Decision Tree$^{*}$ & 0.026 & [0.009, 0.042]\\\bottomrule
+\multicolumn{3}{l}{\footnotesize $^{*}$ From \texttt{tables/q5d\_selection\_rule.csv} (same resamples).}
+\end{tabular}\end{table}
+\noindent For the pairs in Table~\ref{tab:boot}, the intervals allow me to say that, on this validation set, both strong ensembles are better than Logistic Regression and than the single tree, and that this is not explained by which examples happen to be in the validation set. They do not allow three other claims. First, they do not show that Gradient Boosting and Random Forest are equivalent; an interval that contains 0 only means that no difference was detected. Second, they say nothing about other splits or other data, because the models were not retrained in the bootstrap and training variability is not included. Third, Table~\ref{tab:boot} shows six comparisons (five from the Q5(c) analysis and one from the selection analysis) without any correction for multiple testing, so borderline intervals such as Gradient Boosting vs.\ AdaBoost should not be read as strong evidence.
+
+\begin{figure}[H]\centering\includegraphics[width=0.7\linewidth]{q5c_bootstrap.png}
+\caption{Paired bootstrap 95\% intervals of validation macro-F1 differences.}\label{fig:boot}\end{figure}
+
+\subsection{Limitations}
+\begin{itemize}
+\item I used a 10{,}000-row subsample, so results on the full dataset could be slightly different.
+\item The CV scores reuse the tuning folds (no nested CV), so they are optimistic. The test score in Section~\ref{sec:final} is the more reliable estimate, apart from the overlap issue below.
+\item Some grids are coarse. The best Bernoulli NB used the largest number of bins, and the Gradient Boosting curve was still rising at 500 stages, so a larger search might help.
+\item Times were measured on a shared Colab CPU and change from run to run.
+\item Robustness was only tested with Gaussian noise on numeric features. Errors in categorical values and distribution shift were not tested.
+\item Sex and race were used as predictors without any fairness analysis.
+\item Some validation and test rows are identical to training rows on the model features (Q1a), which can make the scores slightly optimistic.
+\item The regression target is capped, so performance on expensive districts cannot be measured.
+\end{itemize}
+
+%=====================================================================
+\section{Final Model Selection and Test Evaluation (Q5d--e)}\label{sec:final}
+\textbf{Selection rule.} I fixed the following rule before looking at the test set. (1) The reference is the candidate with the highest mean CV macro-F1, which is Gradient Boosting. (2) I keep the candidates whose paired-bootstrap interval for the difference to the reference contains 0. These are Random Forest and AdaBoost; Logistic Regression and the Decision Tree are significantly worse. (3) Among the remaining models I choose the one with the highest macro-F1 at noise level 0.5. This gives the \textbf{Random Forest} (0.741, against 0.738 for AdaBoost and 0.727 for Gradient Boosting). The rule puts predictive performance first and uses robustness only to decide between models whose difference could not be detected.
+
+\textbf{Multi-criteria table.} I also built a multi-criteria table as a supporting comparison. It is not the rule that made the decision. Seven criteria were scaled to $[0,1]$: CV macro-F1, validation PR-AUC, macro-F1 at noise 0.5, training time, inference time, interpretability and implementation simplicity. The last two are my own scores from 1 to 3: Logistic Regression and the Decision Tree are the easiest to interpret and to implement, and Gradient Boosting has the most hyperparameters that interact with each other. I tried four sets of weights (Table~\ref{tab:weights}, Figure~\ref{fig:mc}). The balanced set reflects my priorities for this task: half of the weight goes to predictive performance (CV macro-F1 and PR-AUC), because that is the main goal; 20\% goes to robustness, because real data are noisy; and the remaining 30\% is shared equally by the two costs, interpretability and simplicity. The other three sets shift weight towards one of these goals to test how sensitive the choice is. Gradient Boosting wins the accuracy-focused set, the Random Forest wins the balanced and robustness-focused sets, and the deployment-focused set is won by Logistic Regression with min-max scaling or by the Decision Tree with rank-based scaling. With 1{,}000 random Dirichlet weightings, Logistic Regression wins most often (66.5\% with min-max scaling, 49.3\% with rank-based scaling). The reason is that four of the seven criteria are about cost or simplicity, where it is strong, and min-max scaling turns small accuracy differences into large ones. So the table mainly shows that the answer depends on priorities. If speed and interpretability were the main concern, Logistic Regression would be a reasonable choice. Since my goal was macro-F1 first, I kept the rule above.
+
+\begin{table}[H]\centering\small
+\caption{Weights of the four scenarios.}\label{tab:weights}
+\begin{tabular}{lccccccc}\toprule
+Scenario & CV F1 & PR-AUC & Noise 0.5 & Train time & Inference & Interpret. & Simplicity\\\midrule
+Accuracy-focused & 0.45 & 0.30 & 0.10 & 0.05 & 0.05 & 0.00 & 0.05\\
+Balanced & 0.30 & 0.20 & 0.20 & 0.075 & 0.075 & 0.075 & 0.075\\
+Robustness-focused & 0.25 & 0.15 & 0.40 & 0.05 & 0.05 & 0.05 & 0.05\\
+Deployment-focused & 0.20 & 0.10 & 0.10 & 0.15 & 0.15 & 0.15 & 0.15\\\bottomrule
+\end{tabular}\end{table}
+\begin{figure}[H]\centering\includegraphics[width=\linewidth]{q5d_multicriteria.png}
+\caption{Weighted scores per weighting scenario and wins under random weightings.}\label{fig:mc}\end{figure}
+
+\textbf{Test evaluation (Q5e).} Every frozen candidate was refitted on train and validation together (8{,}000 rows) with its selected hyperparameters and evaluated once on the untouched test set (Table~\ref{tab:test}).
+
+\begin{table}[H]\centering\small
+\caption{Test results of all frozen candidates. The selected model is in bold; the interval is a bootstrap over test examples ($B=2{,}000$).}\label{tab:test}
+\begin{tabular}{lcccccc}\toprule
+Model & Acc. & Macro-F1 [95\% CI] & ROC-AUC & PR-AUC & Recall$_{>50K}$ & Prec.$_{>50K}$\\\midrule
+Logistic Regression & 0.837 & 0.760 [0.737, 0.783] & 0.897 & 0.738 & 0.569 & 0.692\\
+Decision Tree & 0.832 & 0.746 [0.722, 0.770] & 0.885 & 0.694 & 0.527 & 0.694\\
+\textbf{Random Forest} & \textbf{0.847} & \textbf{0.769 [0.746, 0.792]} & \textbf{0.906} & \textbf{0.769} & \textbf{0.561} & \textbf{0.734}\\
+AdaBoost & 0.850 & 0.777 [0.755, 0.800] & 0.905 & 0.769 & 0.584 & 0.734\\
+Gradient Boosting & 0.851 & 0.780 [0.758, 0.801] & 0.912 & 0.789 & 0.592 & 0.731\\
+Majority baseline & 0.761 & 0.432 & 0.500 & 0.239 & 0.000 & 0.000\\\bottomrule
+\end{tabular}\end{table}
+
+\noindent The selected Random Forest reaches 0.769 macro-F1 on the test set, compared with 0.790 in CV and 0.792 on validation. Part of this drop is probably selection bias, since the model was chosen because it looked good on the CV and validation data; sampling variation between the sets also plays a role, and the validation and test intervals overlap. On the test set, Gradient Boosting (0.780) and AdaBoost (0.777) score a little higher than the selected model. I did not run a paired test on the test set, so I cannot say whether these differences are meaningful; the separate intervals overlap widely, and on validation the three models could not be separated either. I did not change the selection after seeing the test results, because that would turn the test set into another validation set. The main weakness that remains is minority recall: the selected model misses 44\% of the $>$50K cases (210 false negatives against 97 false positives; Figure~\ref{fig:test}). If missed high earners are costly, the next step would be class weighting as in Q2d or a lower decision threshold chosen on validation data.
+
+\begin{figure}[H]\centering\includegraphics[width=0.85\linewidth]{q5e_test_evaluation.png}
+\caption{Test confusion matrix of the selected model and test precision--recall curves of all frozen candidates.}\label{fig:test}\end{figure}
+
+%=====================================================================
+\section{LLM Usage Disclosure}
+In this assignment, I utilized two different AI assistants; the manner in which each was used is described below.
+
+\textbf{Claude Opus 5.5 (Anthropic, claude.ai chat interface)} served as my primary assistant throughout the entire assignment. I worked with it in a step-by-step collaborative process:
+
+First, we reviewed the assignment requirements, the core objective of each question (Q1--Q5), and the most suitable datasets to employ. After evaluating various options, I selected the ``Adult Income'' dataset for the classification task and the ``California Housing'' dataset for the regression task.
+
+Claude generated the necessary Python code for each sub-question, covering data processing pipelines, grid searches with cross-validation, instances of data leakage, visualizations, bootstrapping methods, and robustness experiments. I executed the code in Google Colab; whenever I encountered errors, I consulted Claude to identify their root causes and implement fixes. This process allowed me to learn from my mistakes---essentially, Claude functioned as a debugging tool.
+
+Following each step, I asked Claude to explain the logic behind the actions taken in simple, accessible language. For example: I asked about the function of specific code cells, the reasoning behind adding certain steps to a pipeline, and how to interpret outputs such as confusion matrices, complexity curves, and bootstrap confidence intervals. Through this process, I gained a better grasp of fundamental concepts like data leakage, the bias-variance tradeoff, regularization, bagging, and boosting.
+
+Towards the end of the assignment, I used Claude to review my notebook against the requirements outlined in the assignment document (PDF). This helped me identify overlooked or underdeveloped areas---such as missing analyses regarding learning rates or the failure to evaluate all candidate models on the test set. In general, the questions I asked included: ``What exactly does this assignment require?'', ``Which datasets should be used for this?'', ``I'm encountering an error in my code; what is the cause?'', ``What does this specific cell do, and how should I interpret its output?'', and ``What are my overall shortcomings, and how can I improve?''
+
+I used the \textbf{GPT-6.2 (OpenAI)} model only at the very end, acting as a final evaluator (reviewer). I provided the model with my completed notebook, the outputs, and the report, asking it to assess my work and list any remaining, unresolved issues. The model verified whether the numerical data presented in the report were consistent with the actual outputs obtained. Additionally, it identified several inaccuracies, such as the presence of duplicate records across different sections of the dataset, issues related to the Naive Bayes representation grid, the format in which the bootstrap results were presented, and an erroneous statement regarding robustness. Once these errors were brought to light, I made the necessary corrections. Some of the typical prompts I used included: ``Could you evaluate my project based on the assignment requirements?'' and ``Is there anything missing from my final report or the zip file?''
+
+%=====================================================================
+\section{References and Reproducibility}
+\begin{enumerate}[label={[\arabic*]}]
+\item R. Kohavi, ``Scaling up the accuracy of Naive-Bayes classifiers: a decision-tree hybrid,'' \emph{KDD}, 1996. (Adult dataset; UCI Machine Learning Repository, OpenML ``adult'' version 2.)
+\item R. K. Pace and R. Barry, ``Sparse spatial autoregressions,'' \emph{Statistics \& Probability Letters}, 33(3), 1997. (California Housing.)
+\item F. Pedregosa et al., ``Scikit-learn: Machine learning in Python,'' \emph{JMLR}, 12, 2011.
+\item L. Breiman, ``Random forests,'' \emph{Machine Learning}, 45, 2001.
+\item Y. Freund and R. E. Schapire, ``A decision-theoretic generalization of on-line learning and an application to boosting,'' \emph{JCSS}, 55(1), 1997.
+\item J. H. Friedman, ``Greedy function approximation: a gradient boosting machine,'' \emph{Annals of Statistics}, 29(5), 2001.
+\item B. Efron and R. J. Tibshirani, \emph{An Introduction to the Bootstrap}, Chapman \& Hall, 1993.
+\item T. Hastie, R. Tibshirani and J. Friedman, \emph{The Elements of Statistical Learning}, 2nd ed., Springer, 2009.
+\item CENG 463 lecture notes and lab notebooks, Fall 2026.
+\end{enumerate}
+
+\paragraph{Reproducibility.}
+\begin{itemize}
+\item Repository: \url{https://github.com/Baskurtenes/CENG463-Midterm}
+\item To run: open \texttt{CENG463\_Midterm.ipynb} in Google Colab (or in Jupyter after \texttt{pip install -r requirements.txt}) and run all cells in order. Both datasets are downloaded by the notebook.
+\item Seed 42 is used for the subsample, the splits, the CV folds, the models, the noise and the bootstrap.
+\item Outputs: \texttt{tables/} (one CSV per analysis, named by question, e.g.\ \texttt{q5e\_test\_results\_all\_candidates.csv}) and \texttt{figures/} (PNG).
+\item Final model: \texttt{tables/q5e\_final\_model\_params.txt} (Random Forest with 100 trees, max\_depth 10, max\_features 0.3 and the Gini criterion, refitted on the 8{,}000 train and validation rows).
+\item Package versions are in \texttt{requirements.txt}, and the hardware and software summary is in \texttt{environment.txt}.
+\end{itemize}
+
+\end{document}

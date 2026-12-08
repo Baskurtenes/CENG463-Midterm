@@ -1,0 +1,6 @@
+transformation,Logistic Regression,k-NN,Gaussian NB,Bernoulli NB,Trees / ensembles
+Median imputation (numeric),required,required,required,required,required in this pipeline
+Most-frequent imputation (categorical),required,required,required,required,required
+Standard scaling (numeric),required (penalty is scale-sensitive),essential (distance-based),not essential (per-feature Gaussian),not used,not needed (threshold splits)
+One-hot + infrequent/unknown handling,required,required,required,required,required
+Quantile binning -> binary indicators,not used,not used,not used,required (binary features),not used

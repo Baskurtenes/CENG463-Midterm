@@ -1,0 +1,9 @@
+params,mean_test_score,std_test_score
+"{'clf__C': 0.01, 'clf__class_weight': None}",0.742978499926467,0.009468946440314803
+"{'clf__C': 0.01, 'clf__class_weight': 'balanced'}",0.7543100527396515,0.005753236934985842
+"{'clf__C': 0.1, 'clf__class_weight': None}",0.7623590434127929,0.008887701444991828
+"{'clf__C': 0.1, 'clf__class_weight': 'balanced'}",0.7622259997342764,0.004627230030267899
+"{'clf__C': 1, 'clf__class_weight': None}",0.7686003184799661,0.009477629341065828
+"{'clf__C': 1, 'clf__class_weight': 'balanced'}",0.7642313522889419,0.004428922694691357
+"{'clf__C': 10, 'clf__class_weight': None}",0.7674289594129674,0.00893497058904626
+"{'clf__C': 10, 'clf__class_weight': 'balanced'}",0.7632877459028775,0.0040942070694522555

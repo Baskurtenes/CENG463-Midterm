@@ -1,0 +1,5 @@
+max_features,mean_pairwise_tree_corr,mean_single_tree_val_f1,forest_val_f1
+sqrt,0.6843,0.7331,0.7809
+0.3,0.7341,0.756,0.7923
+0.6,0.7543,0.7612,0.794
+1.0,0.7598,0.7613,0.7887

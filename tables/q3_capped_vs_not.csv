@@ -1,0 +1,3 @@
+subset,n,OLS_mean_residual,RF_mean_residual,RF_rmse
+below cap,3917,-0.0594,-0.0458,0.4769
+at cap (5.00001),211,0.9511,0.6177,0.9098

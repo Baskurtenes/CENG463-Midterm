@@ -1,0 +1,4 @@
+estimate,macro_f1
+5-fold CV (train),0.7901
+validation (train-only fit),0.7923
+"test (train+val refit, single use)",0.7693

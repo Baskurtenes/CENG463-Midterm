@@ -1,0 +1,5 @@
+check,n_rows
+duplicate rows on model features (full sample),528
+validation rows identical to a training row,137
+test rows identical to a training row,117
+test rows identical to a validation row,56

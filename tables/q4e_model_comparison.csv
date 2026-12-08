@@ -1,0 +1,6 @@
+model,val_accuracy,val_macro_f1,val_roc_auc,val_pr_auc,train_time_s,inference_ms_per_1000
+Logistic Regression (Q2 reference),0.8425,0.77,0.8986,0.7443,0.176,7.65
+Decision Tree (Q4b),0.845,0.7668,0.8914,0.7312,0.08,5.33
+Random Forest,0.8585,0.7923,0.9137,0.7918,0.678,17.72
+AdaBoost,0.8505,0.7798,0.9047,0.7694,1.795,63.31
+Gradient Boosting,0.859,0.7918,0.9148,0.7973,2.716,9.73

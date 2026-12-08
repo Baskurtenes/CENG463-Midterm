@@ -1,0 +1,6 @@
+model,val_macro_f1,ci95_low,ci95_high
+Logistic Regression,0.77,0.7477,0.7924
+Decision Tree,0.7666,0.7436,0.7891
+Random Forest,0.7923,0.7698,0.8142
+AdaBoost,0.7798,0.7569,0.8018
+Gradient Boosting,0.7918,0.7699,0.8141

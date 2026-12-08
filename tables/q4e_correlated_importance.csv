@@ -1,0 +1,3 @@
+model,drop: marital-status alone,drop: relationship alone,sum of single drops,drop: both permuted jointly
+Random Forest,0.0609,0.0239,0.0848,0.0927
+Gradient Boosting,0.0638,0.0124,0.0762,0.0763

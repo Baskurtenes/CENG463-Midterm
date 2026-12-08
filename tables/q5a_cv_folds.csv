@@ -1,0 +1,6 @@
+,Logistic Regression,Decision Tree,Random Forest,AdaBoost,Gradient Boosting,Gradient Boosting − Logistic Regression,Gradient Boosting − Decision Tree,Gradient Boosting − Random Forest,Gradient Boosting − AdaBoost
+fold 1,0.7688,0.7757,0.7849,0.7705,0.8018,0.033,0.0261,0.0169,0.0313
+fold 2,0.7811,0.7812,0.8028,0.7904,0.8041,0.023,0.0229,0.0013,0.0137
+fold 3,0.7608,0.7865,0.7827,0.7821,0.8004,0.0396,0.0139,0.0177,0.0183
+fold 4,0.7557,0.7886,0.7899,0.7799,0.7884,0.0327,-0.0002,-0.0015,0.0085
+fold 5,0.7766,0.7733,0.7901,0.776,0.8043,0.0277,0.031,0.0142,0.0283

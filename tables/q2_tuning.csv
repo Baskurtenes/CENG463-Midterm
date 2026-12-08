@@ -1,0 +1,6 @@
+model,best_params,cv_macro_f1_mean,cv_macro_f1_std,search_time_s,params_at_grid_edge
+Dummy (majority),{'clf__strategy': 'most_frequent'},0.432,0.0001,4.7,[]
+Logistic Regression,"{'clf__C': 1, 'clf__class_weight': None}",0.7686,0.0095,8.3,[]
+Gaussian NB (standardized),{'clf__var_smoothing': 0.3},0.7592,0.0045,4.6,[]
+Bernoulli NB (binned one-hot),"{'clf__alpha': 1.0, 'prep__num__bins__n_bins': 10}",0.7255,0.0097,7.6,['prep__num__bins__n_bins']
+k-NN,"{'clf__n_neighbors': 31, 'clf__weights': 'uniform'}",0.7597,0.0096,4.6,[]

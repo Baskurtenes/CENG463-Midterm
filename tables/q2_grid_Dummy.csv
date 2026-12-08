@@ -1,0 +1,2 @@
+params,mean_test_score,std_test_score
+{'clf__strategy': 'most_frequent'},0.43203330034849197,0.0001075592651550883

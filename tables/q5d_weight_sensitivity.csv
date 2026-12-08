@@ -1,0 +1,6 @@
+,min-max: % wins,rank-based: % wins
+Logistic Regression,66.5,49.3
+Decision Tree,3.7,28.3
+Random Forest,19.6,8.1
+AdaBoost,0.0,0.0
+Gradient Boosting,10.2,14.3

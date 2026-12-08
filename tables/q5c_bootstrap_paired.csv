@@ -1,0 +1,6 @@
+comparison,point_diff,ci95_low,ci95_high,share_of_resamples_diff<=0,CI excludes 0?
+Gradient Boosting − Random Forest,-0.0005,-0.0131,0.0127,0.526,no
+Gradient Boosting − Logistic Regression,0.0219,0.0048,0.0394,0.005,yes
+Random Forest − Logistic Regression,0.0223,0.0052,0.0393,0.006,yes
+Gradient Boosting − AdaBoost,0.012,-0.0016,0.0255,0.046,no
+Random Forest − Decision Tree,0.0258,0.0103,0.0415,0.0005,yes

@@ -1,0 +1,13 @@
+,age,education-num,marital-status,occupation,relationship,sex,capital-gain,hours-per-week,true,pred,p_>50K,error
+8651,64,10,Married-civ-spouse,Exec-managerial,Wife,Female,10566,35,0,1,0.975,FP
+7543,62,13,Married-civ-spouse,Exec-managerial,Husband,Male,5013,50,0,1,0.968,FP
+1,41,16,Married-civ-spouse,Prof-specialty,Husband,Male,0,60,0,1,0.96,FP
+3740,55,14,Married-civ-spouse,Prof-specialty,Wife,Female,0,40,0,1,0.948,FP
+9215,55,13,Married-civ-spouse,Exec-managerial,Husband,Male,0,99,0,1,0.928,FP
+2638,54,13,Married-civ-spouse,Exec-managerial,Wife,Female,0,45,0,1,0.904,FP
+6236,61,7,Widowed,Other-service,Unmarried,Female,0,32,1,0,0.004,FN
+9499,54,7,Divorced,Craft-repair,Own-child,Female,0,50,1,0,0.009,FN
+4739,34,10,Never-married,Machine-op-inspct,Own-child,Male,0,86,1,0,0.034,FN
+4242,57,6,Divorced,Exec-managerial,Own-child,Male,0,60,1,0,0.035,FN
+3342,48,13,Married-spouse-absent,Sales,Own-child,Male,0,50,1,0,0.039,FN
+934,29,4,Married-civ-spouse,Craft-repair,Husband,Male,0,40,1,0,0.041,FN

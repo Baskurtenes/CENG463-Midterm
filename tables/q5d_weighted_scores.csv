@@ -1,0 +1,6 @@
+,accuracy-focused,balanced,robustness-focused,deployment-focused
+Logistic Regression,0.306,0.534,0.626,0.708
+Decision Tree,0.33,0.382,0.275,0.605
+Random Forest,0.745,0.659,0.642,0.596
+AdaBoost,0.427,0.386,0.418,0.307
+Gradient Boosting,0.822,0.621,0.549,0.464

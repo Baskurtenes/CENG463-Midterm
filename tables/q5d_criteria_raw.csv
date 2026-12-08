@@ -1,0 +1,6 @@
+,cv_macro_f1,val_pr_auc,macro_f1_noise_0.5,train_time_s,inference_ms_per_1000,interpretability_1to3,implementation_simplicity_1to3
+Logistic Regression,0.7686,0.7443,0.7604,0.176,7.65,3,3
+Decision Tree,0.781,0.7312,0.7148,0.08,5.33,2,3
+Random Forest,0.7901,0.7918,0.7409,0.678,17.72,1,2
+AdaBoost,0.7798,0.7694,0.7375,1.795,63.31,1,2
+Gradient Boosting,0.7998,0.7973,0.7265,2.716,9.73,1,1

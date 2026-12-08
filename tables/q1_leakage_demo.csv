@@ -1,0 +1,4 @@
+procedure,cv_macro_f1_mean,cv_macro_f1_std
+VALID: pipeline fitted inside each fold,0.7686,0.0095
+INVALID-A: preprocessing fitted on all rows before CV,0.7692,0.0084
+INVALID-B: target-derived feature from all labels,0.8073,0.0119
